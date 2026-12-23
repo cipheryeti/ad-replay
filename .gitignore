@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.pytest_cache/
+*.egg-info/
+
+# Wireshark captures (may contain lab traffic)
+*.pcapng
+*.pcap
+
+
