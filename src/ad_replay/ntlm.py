@@ -22,6 +22,11 @@ NEGOTIATE = 1
 CHALLENGE = 2
 AUTHENTICATE = 3
 
+# A reasonable default NegotiateFlags for our lab CHALLENGE: Unicode, NTLMv2
+# target info, request target. The exact bits do not affect our calculations;
+# they are advisory in this simplified exchange.
+CHALLENGE_FLAGS_DEFAULT = 0xE28A8233
+
 
 def _hmac_md5(key: bytes, msg: bytes) -> bytes:
     return hmac.new(key, msg, "md5").digest()
@@ -239,3 +244,28 @@ def parse_authenticate(data: bytes) -> Authenticate:
         workstation=workstation,
         nt_challenge_response=nt_challenge_response,
     )
+
+
+# AV-pair IDs (MS-NLMP 2.2.2.1)
+_AV_EOL = 0x0000
+_AV_NB_COMPUTER_NAME = 0x0001
+_AV_NB_DOMAIN_NAME = 0x0002
+
+
+def _av_pair(av_id: int, value: bytes) -> bytes:
+    return struct.pack("<HH", av_id, len(value)) + value
+
+
+def build_target_info(domain: str, server: str) -> bytes:
+    """Build a minimal target-info AV-pair list: domain, server, EOL.
+
+    The content is echoed back by the client inside ``temp``; its exact value
+    does not affect correctness as long as both sides use the same bytes.
+    """
+    return (
+        _av_pair(_AV_NB_DOMAIN_NAME, domain.encode("utf-16le"))
+        + _av_pair(_AV_NB_COMPUTER_NAME, server.encode("utf-16le"))
+        + _av_pair(_AV_EOL, b"")
+    )
+
+AUTH_FLAGS_DEFAULT = 0xE2888235
