@@ -19,6 +19,10 @@ class Clock:
     def advance(self, seconds: int) -> None:
         self._seconds += seconds
 
+    def seconds(self) -> int:
+        """Current logical time in whole seconds (used for ticket expiry)."""
+        return self._seconds
+
     def now(self) -> bytes:
         """Return the current time as an 8-byte little-endian FILETIME."""
         filetime = _EPOCH_AS_FILETIME + self._seconds * 10_000_000
