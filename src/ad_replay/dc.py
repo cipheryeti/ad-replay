@@ -23,9 +23,16 @@ class AuthResult:
 
 
 class DC:
-    def __init__(self) -> None:
+    def __init__(self, ntlm_enabled: bool = True) -> None:
         # keyed by (UPPER(user), domain) -> nt_hash
         self._users: dict[tuple[str, str], bytes] = {}
+        # Defence policy knobs (used by scenarios):
+        self.ntlm_enabled = ntlm_enabled
+        self._protected: set[tuple[str, str]] = set()
+
+    def protect_user(self, user: str, domain: str) -> None:
+        """Mark an account as Protected Users: NTLM is refused for it."""
+        self._protected.add((user.upper(), domain))
 
     def add_user(self, user: str, domain: str, password: str) -> None:
         """Register a user by password; only the NT hash is kept."""
@@ -41,7 +48,11 @@ class DC:
         taken straight from the incoming NtChallengeResponse, so verification
         works regardless of what clock or challenge the client used.
         """
-        key = self._users.get((authenticate.user.upper(), authenticate.domain))
+        account = (authenticate.user.upper(), authenticate.domain)
+        if account in self._protected:
+            return AuthResult(accepted=False, reason="account is in Protected Users")
+
+        key = self._users.get(account)
         if key is None:
             # Do not reveal whether the user or the domain was the problem.
             return AuthResult(accepted=False, reason="unknown account or bad credentials")
