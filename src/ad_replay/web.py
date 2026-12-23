@@ -104,132 +104,226 @@ INDEX_HTML = """<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>AD Replay — Pass the Hash</title>
+<title>AD Replay — where the attack diverges</title>
 <style>
   :root {
-    --bg: #0e1116; --panel: #161b22; --line: #273040; --fg: #e6edf3;
-    --muted: #8b949e; --ok: #3fb950; --bad: #f85149; --warn: #d29922;
-    --accent: #58a6ff;
+    --bg: #0c1416; --surface: #10191c; --surface2: #15242a; --line: #223338;
+    --spine: #2b4249; --fg: #ece9df; --muted: #86a0a4; --faint: #5f787c;
+    --alarm: #f0a33a; --alarm-ink: #1a1205; --safe: #45d3bd; --safe-ink: #04201c;
   }
   * { box-sizing: border-box; }
+  html { color-scheme: dark; }
   body {
-    margin: 0; background: var(--bg); color: var(--fg);
-    font: 15px/1.5 ui-monospace, "Cascadia Code", Consolas, monospace;
+    margin: 0; background:
+      radial-gradient(1200px 600px at 70% -10%, #122226 0%, transparent 60%), var(--bg);
+    color: var(--fg);
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
   }
-  header { padding: 20px 24px; border-bottom: 1px solid var(--line); }
-  h1 { margin: 0; font-size: 20px; }
-  .sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
-  .controls {
-    display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap;
-    padding: 16px 24px; border-bottom: 1px solid var(--line);
+  .mono { font-family: ui-monospace, "Cascadia Code", "SF Mono", Consolas, monospace; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px 80px; }
+
+  header { padding: 40px 0 20px; }
+  h1 { margin: 0; font-size: 30px; font-weight: 650; letter-spacing: -0.02em; }
+  h1 .thin { color: var(--muted); font-weight: 350; }
+  .lede { color: var(--muted); max-width: 62ch; margin: 10px 0 0; font-size: 15px; }
+  .lede b { color: var(--fg); font-weight: 600; }
+
+  .panel {
+    display: flex; gap: 20px; align-items: flex-end; flex-wrap: wrap;
+    padding: 18px 20px; margin: 24px 0 8px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
   }
-  label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-  select, input, button {
-    background: var(--panel); color: var(--fg); border: 1px solid var(--line);
-    border-radius: 6px; padding: 8px 10px; font: inherit;
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > span { font-size: 12px; color: var(--muted); }
+  select, input {
+    background: var(--surface2); color: var(--fg); border: 1px solid var(--line);
+    border-radius: 8px; padding: 9px 11px; font: inherit; min-width: 220px;
   }
-  button { background: var(--accent); color: #05101f; border: none; cursor: pointer; font-weight: 600; }
-  button:hover { filter: brightness(1.1); }
-  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; padding: 24px; }
-  .col h2 { font-size: 14px; color: var(--muted); font-weight: 600; margin: 0 0 10px; }
-  .ev {
-    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
-    padding: 10px 12px; margin-bottom: 8px; display: flex; gap: 10px; align-items: baseline;
+  input[type=number] { min-width: 96px; }
+  select:focus, input:focus, button:focus-visible { outline: 2px solid var(--safe); outline-offset: 1px; }
+  button {
+    margin-left: auto; align-self: flex-end;
+    background: var(--fg); color: #0b1113; border: none; cursor: pointer;
+    border-radius: 8px; padding: 10px 20px; font: inherit; font-weight: 650;
   }
-  .ev.diff { outline: 2px solid var(--warn); }
-  .num { color: var(--muted); min-width: 18px; }
-  .body { flex: 1; }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); }
-  .b-ACCEPT { color: var(--ok); border-color: var(--ok); }
-  .b-REJECT, .b-REFUSED { color: var(--bad); border-color: var(--bad); }
-  .b-ok { color: var(--muted); }
-  .detail { color: var(--muted); font-size: 12px; margin-top: 2px; word-break: break-all; }
-  .banner {
-    margin: 0 24px 24px; padding: 14px 16px; border-radius: 8px;
-    border: 1px solid var(--line); background: var(--panel);
+  button:hover { background: #fff; }
+  button:disabled { opacity: .5; cursor: progress; }
+
+  .verdict {
+    margin: 22px 0; padding: 16px 18px; border-radius: 12px;
+    border: 1px solid var(--line); background: var(--surface);
+    display: flex; gap: 14px; align-items: flex-start;
   }
-  .banner.change { border-color: var(--warn); }
-  .banner.same { border-color: var(--ok); }
-  .k { color: var(--accent); }
+  .verdict .mark { font-size: 22px; line-height: 1.2; }
+  .verdict.change { border-color: color-mix(in srgb, var(--alarm) 55%, var(--line)); background: #1a1710; }
+  .verdict.same { border-color: color-mix(in srgb, var(--safe) 45%, var(--line)); background: #0e1d1c; }
+  .verdict h2 { margin: 0 0 2px; font-size: 16px; }
+  .verdict p { margin: 0; color: var(--muted); font-size: 14px; }
+  .verdict .where { color: var(--fg); }
+
+  .heads { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 6px 2px 0; }
+  .heads div { font-size: 12px; letter-spacing: .04em; color: var(--muted); }
+  .heads .b { text-align: right; }
+
+  .timeline { position: relative; margin-top: 10px; }
+  .row { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin: 8px 0; }
+  .node {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 13px 11px 40px; position: relative;
+  }
+  .node .n {
+    position: absolute; left: 10px; top: 11px; width: 20px; height: 20px;
+    border-radius: 50%; background: var(--surface2); border: 1px solid var(--spine);
+    color: var(--muted); font-size: 11px; display: grid; place-items: center;
+  }
+  .node .sum { font-size: 14px; }
+  .node .det { color: var(--faint); font-size: 12px; margin-top: 3px; word-break: break-all; }
+  .node .det b { color: var(--muted); font-weight: 500; }
+
+  /* a shared step spans both lanes: the two runs are still identical here */
+  .row.shared .node { grid-column: 1 / -1; background: #0e1619; border-style: dashed; }
+  .row.shared .n { background: #0e1619; }
+
+  .chip { float: right; margin-left: 10px; font-size: 11px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .chip.alarm { background: var(--alarm); color: var(--alarm-ink); border-color: var(--alarm); font-weight: 700; }
+  .chip.safe { background: var(--safe); color: var(--safe-ink); border-color: var(--safe); font-weight: 700; }
+
+  /* the fork: the one row where the two runs split */
+  .fork { margin: 18px 0 10px; }
+  .fork .node { border-color: color-mix(in srgb, var(--alarm) 60%, var(--line)); box-shadow: 0 0 0 1px color-mix(in srgb, var(--alarm) 30%, transparent); }
+  .forkmark {
+    grid-column: 1 / -1; display: flex; align-items: center; gap: 10px;
+    color: var(--alarm); font-size: 13px; margin: 2px 0 -2px;
+  }
+  .forkmark::before, .forkmark::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, transparent, var(--alarm), transparent); opacity: .5; }
+
+  .state { padding: 40px; text-align: center; color: var(--muted); }
+  .state.err { color: var(--alarm); }
+  footer { margin-top: 40px; color: var(--faint); font-size: 12px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>AD Replay — Pass the Hash</h1>
-  <div class="sub">Run the same attack twice, change one defence, see where and why the outcome changes. Lab only · 127.0.0.1.</div>
-</header>
-<div class="controls">
-  <div>
-    <label for="variant">Defence to apply</label>
-    <select id="variant"></select>
+<div class="wrap">
+  <header>
+    <h1>AD&nbsp;Replay <span class="thin">— where the attack diverges</span></h1>
+    <p class="lede">The same Pass-the-Hash attack, run twice. The two timelines are
+      <b>identical</b> until one defence changes something — and then they
+      <b>fork</b>. Find the fork, and you have found what the defence did.
+      <span class="mono" style="color:var(--faint)">lab · 127.0.0.1</span></p>
+  </header>
+
+  <div class="panel">
+    <label class="field"><span>Defence to apply on run B</span><select id="variant"></select></label>
+    <label class="field"><span>Seed</span><input id="seed" type="number" value="1337" /></label>
+    <button id="run">Replay</button>
   </div>
-  <div>
-    <label for="seed">Seed</label>
-    <input id="seed" type="number" value="1337" style="width:110px" />
-  </div>
-  <button id="run">Re-run</button>
+
+  <div id="verdict"></div>
+  <div class="heads"><div class="a" id="headA">Run A</div><div class="b" id="headB">Run B</div></div>
+  <div class="timeline" id="timeline"><div class="state">Running the replay…</div></div>
+
+  <footer>Outcomes are shown from the defender's point of view: <b style="color:var(--alarm)">ATTACKER IN</b>
+    means the attack succeeded, <b style="color:var(--safe)">BLOCKED</b> means the defence held.</footer>
 </div>
-<div class="banner" id="banner"></div>
-<div class="cols">
-  <div class="col"><h2 id="titleA">A: baseline</h2><div id="logA"></div></div>
-  <div class="col"><h2 id="titleB">B: with defence</h2><div id="logB"></div></div>
-</div>
+
 <script>
-function badge(outcome) {
-  return '<span class="badge b-' + outcome + '">' + outcome + '</span>';
+function chipFor(outcome) {
+  if (outcome === "ACCEPT" || outcome === "SUCCESS") return { cls: "alarm", label: "ATTACKER IN" };
+  if (outcome === "REJECT" || outcome === "REFUSED" || outcome === "FAIL") return { cls: "safe", label: "BLOCKED" };
+  return { cls: "", label: outcome };
 }
-function renderLog(el, events, diffNumber) {
-  el.innerHTML = events.map(function (e) {
-    var cls = 'ev' + (e.number === diffNumber ? ' diff' : '');
-    var det = '';
-    var keys = Object.keys(e.detail || {});
-    if (keys.length) {
-      det = '<div class="detail">' + keys.map(function (k) {
-        return k + ': ' + e.detail[k];
-      }).join(' · ') + '</div>';
+function detailHtml(e) {
+  var keys = Object.keys(e.detail || {});
+  if (!keys.length) return "";
+  var parts = keys.map(function (k) {
+    var v = String(e.detail[k]);
+    var mono = /^[0-9a-f ]{8,}$/.test(v) ? ' class="mono"' : "";
+    return "<b>" + k + "</b> <span" + mono + ">" + v + "</span>";
+  });
+  return '<div class="det">' + parts.join(" &nbsp; ") + "</div>";
+}
+function nodeHtml(e) {
+  var c = chipFor(e.outcome);
+  var chip = c.cls ? '<span class="chip ' + c.cls + '">' + c.label + "</span>" : '<span class="chip">' + c.label + "</span>";
+  return '<div class="node"><span class="n">' + e.number + "</span>" + chip +
+    '<div class="sum">' + e.summary + "</div>" + detailHtml(e) + "</div>";
+}
+function sameEvent(a, b) { return a && b && a.step === b.step && a.outcome === b.outcome; }
+
+function renderTimeline(d) {
+  var A = d.baseline.events, B = d.variant.events;
+  var n = Math.max(A.length, B.length);
+  var firstDiff = d.difference ? d.difference.number : -1;
+  var html = "";
+  for (var i = 0; i < n; i++) {
+    var a = A[i], b = B[i];
+    var num = i + 1;
+    if (sameEvent(a, b)) {
+      html += '<div class="row shared">' + nodeHtml(a) + "</div>";
+    } else {
+      if (num === firstDiff) {
+        html += '<div class="forkmark">the runs split here — only &nbsp;<b>' + d.variant.label + "</b>&nbsp; changed</div>";
+      }
+      var cls = num === firstDiff ? "row fork" : "row";
+      html += '<div class="' + cls + '">' +
+        (a ? nodeHtml(a) : '<div class="node" style="opacity:.4">— run A ended —</div>') +
+        (b ? nodeHtml(b) : '<div class="node" style="opacity:.4">— run B ended —</div>') +
+        "</div>";
     }
-    return '<div class="' + cls + '"><span class="num">' + e.number + '</span>'
-      + '<div class="body">' + e.summary + det + '</div>' + badge(e.outcome) + '</div>';
-  }).join('');
+  }
+  document.getElementById("timeline").innerHTML = html;
 }
-function renderBanner(d) {
-  var b = document.getElementById('banner');
+function renderVerdict(d) {
+  var el = document.getElementById("verdict");
   if (!d.difference) {
-    b.className = 'banner same';
-    b.innerHTML = 'No difference. Defence <span class="k">' + d.variant.label
-      + '</span> did <b>not</b> change the outcome — the attack still '
-      + d.baseline.events[d.baseline.events.length - 1].outcome + 'S. '
-      + '(This is the point of a "just make the password longer" defence against Pass-the-Hash.)';
+    var last = d.baseline.events[d.baseline.events.length - 1].outcome;
+    el.className = "verdict same";
+    el.innerHTML = '<div class="mark">↔</div><div><h2>No fork. The timelines never split.</h2>' +
+      "<p>Applying <b class='where'>" + d.variant.label + "</b> changed nothing — the attack still " +
+      (last === "ACCEPT" ? "gets in" : "ends the same way") +
+      ". A longer password does not stop Pass-the-Hash, because the stolen hash is already enough.</p></div>";
     return;
   }
   var diff = d.difference;
-  b.className = 'banner change';
-  b.innerHTML = 'First difference at step <span class="k">#' + diff.number + '</span> ('
-    + diff.step + '): baseline ' + badge(diff.a_outcome || 'none') + ' vs defence '
-    + badge(diff.b_outcome || 'none') + '. Because only <span class="k">' + d.variant.label
-    + '</span> changed, that is the cause.';
+  el.className = "verdict change";
+  el.innerHTML = '<div class="mark">⎇</div><div><h2>They fork at step #' + diff.number + " (" + diff.step + ")</h2>" +
+    "<p>Run A ends <b class='where'>" + (diff.a_outcome || "—") + "</b>, run B ends <b class='where'>" +
+    (diff.b_outcome || "—") + "</b>. Because only <b class='where'>" + d.variant.label +
+    "</b> was changed between the runs, that is the cause.</p></div>";
 }
+
 async function run() {
-  var variant = document.getElementById('variant').value;
-  var seed = document.getElementById('seed').value || '1337';
-  var res = await fetch('/api/replay?seed=' + seed + '&baseline=none&variant=' + variant);
-  var d = await res.json();
-  document.getElementById('titleA').textContent = 'A: ' + d.baseline.label;
-  document.getElementById('titleB').textContent = 'B: ' + d.variant.label;
-  var diffNum = d.difference ? d.difference.number : -1;
-  renderLog(document.getElementById('logA'), d.baseline.events, diffNum);
-  renderLog(document.getElementById('logB'), d.variant.events, diffNum);
-  renderBanner(d);
+  var btn = document.getElementById("run");
+  var variant = document.getElementById("variant").value;
+  var seed = document.getElementById("seed").value || "1337";
+  btn.disabled = true;
+  document.getElementById("timeline").innerHTML = '<div class="state">Running the replay…</div>';
+  try {
+    var res = await fetch("/api/replay?seed=" + encodeURIComponent(seed) + "&baseline=none&variant=" + encodeURIComponent(variant));
+    if (!res.ok) throw new Error("server returned " + res.status);
+    var d = await res.json();
+    document.getElementById("headA").textContent = "Run A — " + d.baseline.label;
+    document.getElementById("headB").textContent = "Run B — " + d.variant.label;
+    renderVerdict(d);
+    renderTimeline(d);
+  } catch (e) {
+    document.getElementById("timeline").innerHTML = '<div class="state err">Could not run the replay: ' + e.message + ". Is the lab server still running?</div>";
+  } finally {
+    btn.disabled = false;
+  }
 }
 async function init() {
-  var res = await fetch('/api/replay?seed=1337&baseline=none&variant=protected_users');
-  var d = await res.json();
-  var sel = document.getElementById('variant');
-  sel.innerHTML = d.defences.filter(function (x) { return x.name !== 'none'; })
-    .map(function (x) { return '<option value="' + x.name + '">' + x.label + '</option>'; })
-    .join('');
-  sel.value = 'protected_users';
-  document.getElementById('run').addEventListener('click', run);
+  try {
+    var res = await fetch("/api/replay?seed=1337&baseline=none&variant=protected_users");
+    var d = await res.json();
+    var sel = document.getElementById("variant");
+    sel.innerHTML = d.defences.filter(function (x) { return x.name !== "none"; })
+      .map(function (x) { return '<option value="' + x.name + '">' + x.label + "</option>"; }).join("");
+    sel.value = "protected_users";
+  } catch (e) { /* run() will surface the error */ }
+  document.getElementById("run").addEventListener("click", run);
   run();
 }
 init();
