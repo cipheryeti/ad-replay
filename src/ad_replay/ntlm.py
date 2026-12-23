@@ -12,8 +12,15 @@ accounts only.
 from __future__ import annotations
 
 import hmac
+import struct
+from dataclasses import dataclass
 
 from ad_replay.md4 import md4
+
+SIGNATURE = b"NTLMSSP\x00"
+NEGOTIATE = 1
+CHALLENGE = 2
+AUTHENTICATE = 3
 
 
 def _hmac_md5(key: bytes, msg: bytes) -> bytes:
@@ -79,3 +86,156 @@ def ntlmv2_response(
     """
     nt_proof_str = _hmac_md5(response_key_nt, server_challenge + temp)
     return nt_proof_str, nt_proof_str + temp
+
+
+# --- NTLM message encoding / parsing -------------------------------------
+#
+# Each variable-length field is described by an 8-byte "security buffer":
+# len (2), maxlen (2), offset (4) — all little-endian. The field's bytes live
+# at `offset` in the message, outside the fixed header. See MS-NLMP 2.2.
+
+
+@dataclass
+class Challenge:
+    server_challenge: bytes
+    target_info: bytes
+    flags: int
+
+
+@dataclass
+class Authenticate:
+    user: str
+    domain: str
+    workstation: str
+    nt_challenge_response: bytes
+
+
+def _check_signature(data: bytes, expected_type: int) -> None:
+    if len(data) < 12:
+        raise ValueError("message too short for NTLM header")
+    if data[:8] != SIGNATURE:
+        raise ValueError("bad NTLM signature")
+    (msg_type,) = struct.unpack_from("<I", data, 8)
+    if msg_type != expected_type:
+        raise ValueError(f"expected message type {expected_type}, got {msg_type}")
+
+
+def _read_buffer(data: bytes, pos: int) -> bytes:
+    """Read a security-buffer field descriptor at `pos` and return its bytes."""
+    if pos + 8 > len(data):
+        raise ValueError("security buffer descriptor out of range")
+    length, _maxlen, offset = struct.unpack_from("<HHI", data, pos)
+    if offset + length > len(data):
+        raise ValueError("security buffer payload out of range")
+    return data[offset : offset + length]
+
+
+def _security_buffer(length: int, offset: int) -> bytes:
+    return struct.pack("<HHI", length, length, offset)
+
+
+def encode_negotiate(domain: str = "", workstation: str = "") -> bytes:
+    """Encode a minimal NEGOTIATE message (type 1).
+
+    Our server does not need the fields of this message, so we keep it minimal:
+    signature, type, and a flags dword. Domain/workstation are accepted for API
+    symmetry but not encoded.
+    """
+    flags = 0
+    return SIGNATURE + struct.pack("<II", NEGOTIATE, flags)
+
+
+def encode_challenge(server_challenge: bytes, target_info: bytes, flags: int) -> bytes:
+    if len(server_challenge) != 8:
+        raise ValueError("server_challenge must be 8 bytes")
+    # Header: signature(8) type(4) TargetName buffer(8) flags(4)
+    #         ServerChallenge(8) Reserved(8) TargetInfo buffer(8) = 48 bytes.
+    header_len = 48
+    target_name = b""  # we don't populate TargetName
+    tn_off = header_len
+    ti_off = tn_off + len(target_name)
+    out = bytearray()
+    out += SIGNATURE
+    out += struct.pack("<I", CHALLENGE)
+    out += _security_buffer(len(target_name), tn_off)
+    out += struct.pack("<I", flags)
+    out += server_challenge
+    out += b"\x00" * 8  # Reserved
+    out += _security_buffer(len(target_info), ti_off)
+    out += target_name
+    out += target_info
+    return bytes(out)
+
+
+def parse_challenge(data: bytes) -> Challenge:
+    _check_signature(data, CHALLENGE)
+    if len(data) < 48:
+        raise ValueError("CHALLENGE message too short")
+    (flags,) = struct.unpack_from("<I", data, 20)
+    server_challenge = data[24:32]
+    target_info = _read_buffer(data, 40)
+    return Challenge(server_challenge=server_challenge, target_info=target_info, flags=flags)
+
+
+def encode_authenticate(
+    user: str,
+    domain: str,
+    workstation: str,
+    nt_challenge_response: bytes,
+    flags: int,
+) -> bytes:
+    """Encode an AUTHENTICATE message (type 3).
+
+    Field order on the wire (MS-NLMP 2.2.1.3): LmChallengeResponse,
+    NtChallengeResponse, DomainName, UserName, Workstation,
+    EncryptedRandomSessionKey. We leave Lm and the session key empty.
+    """
+    domain_b = domain.encode("utf-16le")
+    user_b = user.encode("utf-16le")
+    ws_b = workstation.encode("utf-16le")
+    lm = b""
+    session_key = b""
+
+    header_len = 64  # signature(8)+type(4)+6 buffers(48)+flags(4) = 64
+    payload = bytearray()
+
+    def add(chunk: bytes) -> tuple[int, int]:
+        offset = header_len + len(payload)
+        payload.extend(chunk)
+        return len(chunk), offset
+
+    lm_len, lm_off = add(lm)
+    nt_len, nt_off = add(nt_challenge_response)
+    dom_len, dom_off = add(domain_b)
+    user_len, user_off = add(user_b)
+    ws_len, ws_off = add(ws_b)
+    key_len, key_off = add(session_key)
+
+    out = bytearray()
+    out += SIGNATURE
+    out += struct.pack("<I", AUTHENTICATE)
+    out += _security_buffer(lm_len, lm_off)
+    out += _security_buffer(nt_len, nt_off)
+    out += _security_buffer(dom_len, dom_off)
+    out += _security_buffer(user_len, user_off)
+    out += _security_buffer(ws_len, ws_off)
+    out += _security_buffer(key_len, key_off)
+    out += struct.pack("<I", flags)
+    out += payload
+    return bytes(out)
+
+
+def parse_authenticate(data: bytes) -> Authenticate:
+    _check_signature(data, AUTHENTICATE)
+    if len(data) < 64:
+        raise ValueError("AUTHENTICATE message too short")
+    nt_challenge_response = _read_buffer(data, 20)
+    domain = _read_buffer(data, 28).decode("utf-16le")
+    user = _read_buffer(data, 36).decode("utf-16le")
+    workstation = _read_buffer(data, 44).decode("utf-16le")
+    return Authenticate(
+        user=user,
+        domain=domain,
+        workstation=workstation,
+        nt_challenge_response=nt_challenge_response,
+    )
