@@ -1,3 +1,5 @@
+import pytest
+
 from ad_replay import krbscenario
 
 
@@ -60,7 +62,13 @@ def test_golden_ticket_replay_first_difference_at_tgs():
     scen = krbscenario.GoldenTicketScenario()
     _a, _b, diff = krbscenario.replay(scen, "none", "rotate_krbtgt")
     assert diff is not None
-    assert diff.step == "tgs"
+    assert (diff.step, diff.a_outcome, diff.b_outcome) == ("tgs", "ok", "REJECT")
+
+
+@pytest.mark.parametrize("name", krbscenario.SCENARIOS)
+def test_unknown_defence_is_an_error_not_an_undefended_run(name):
+    with pytest.raises(ValueError):
+        krbscenario.SCENARIOS[name]().run("typo")
 
 
 # --- determinism and registry -------------------------------------------

@@ -22,9 +22,14 @@ class AuthResult:
     reason: str
 
 
+def _account(user: str, domain: str) -> tuple[str, str]:
+    """Account names and domains are case-insensitive, as in Windows."""
+    return user.upper(), domain.upper()
+
+
 class DC:
     def __init__(self, ntlm_enabled: bool = True) -> None:
-        # keyed by (UPPER(user), domain) -> nt_hash
+        # keyed by _account(user, domain) -> nt_hash
         self._users: dict[tuple[str, str], bytes] = {}
         # Defence policy knobs (used by scenarios):
         self.ntlm_enabled = ntlm_enabled
@@ -32,14 +37,17 @@ class DC:
 
     def protect_user(self, user: str, domain: str) -> None:
         """Mark an account as Protected Users: NTLM is refused for it."""
-        self._protected.add((user.upper(), domain))
+        account = _account(user, domain)
+        if account not in self._users:
+            raise ValueError("cannot protect an unknown account")
+        self._protected.add(account)
 
     def add_user(self, user: str, domain: str, password: str) -> None:
         """Register a user by password; only the NT hash is kept."""
         self.add_user_by_hash(user, domain, ntlm.nt_hash(password))
 
     def add_user_by_hash(self, user: str, domain: str, nt_hash: bytes) -> None:
-        self._users[(user.upper(), domain)] = nt_hash
+        self._users[_account(user, domain)] = nt_hash
 
     def verify(self, authenticate: ntlm.Authenticate, server_challenge: bytes) -> AuthResult:
         """Verify an AUTHENTICATE message against the stored NT hash.
@@ -48,7 +56,9 @@ class DC:
         taken straight from the incoming NtChallengeResponse, so verification
         works regardless of what clock or challenge the client used.
         """
-        account = (authenticate.user.upper(), authenticate.domain)
+        if not self.ntlm_enabled:
+            return AuthResult(accepted=False, reason="NTLM is disabled by policy")
+        account = _account(authenticate.user, authenticate.domain)
         if account in self._protected:
             return AuthResult(accepted=False, reason="account is in Protected Users")
 

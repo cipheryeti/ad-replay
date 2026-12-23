@@ -27,6 +27,11 @@ LAB_DOMAIN = "Domain"
 LAB_SERVER = "Server"
 
 
+class LabServer(ThreadingHTTPServer):
+    # On Windows SO_REUSEADDR lets a second process share a port that is in use.
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(
     dc: dc_module.DC,
     host: str = "127.0.0.1",
@@ -80,6 +85,9 @@ def make_server(
                 return
 
             msg_type = int.from_bytes(blob[8:12], "little")
+            if not dc.ntlm_enabled:
+                self._send(403)
+                return
             if msg_type == ntlm.NEGOTIATE:
                 self.server_challenge = gen_challenge()
                 challenge = ntlm.encode_challenge(
@@ -88,7 +96,9 @@ def make_server(
                 self._send(401, "NTLM " + base64.b64encode(challenge).decode())
                 return
             if msg_type == ntlm.AUTHENTICATE:
-                if self.server_challenge is None:
+                # One challenge is good for one attempt.
+                challenge, self.server_challenge = self.server_challenge, None
+                if challenge is None:
                     self._send(400)
                     return
                 try:
@@ -96,12 +106,12 @@ def make_server(
                 except ValueError:
                     self._send(400)
                     return
-                result = dc.verify(authenticate, self.server_challenge)
+                result = dc.verify(authenticate, challenge)
                 self._send(200 if result.accepted else 401)
                 return
             self._send(400)
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return LabServer((host, port), Handler)
 
 
 def main() -> None:

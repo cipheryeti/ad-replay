@@ -81,6 +81,19 @@ src/ad_replay/
   scoring.py      grade detectors against ground truth
 ```
 
+## Measured result
+
+| Metric | Rule-based (baseline) | AI defender |
+|---|---|---|
+| Attacks correctly identified | 4/4 | not measured |
+| Evidence cited and valid | 4/4 | not measured |
+| False positives on benign logins | 0/2 | not measured |
+
+Detectors get only what a defender could observe (account, source host, service,
+outcome); attacker-side steps and descriptions are removed. The rules were
+written for these same six cases, so 4/4 is a baseline to beat, not a claim
+about real networks. No real model has been run yet.
+
 ## Safety
 
 - Loopback only; fictional accounts; no real credentials in the repo.

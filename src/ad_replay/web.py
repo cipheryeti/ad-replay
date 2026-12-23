@@ -14,7 +14,7 @@ import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from ad_replay import scenario
+from ad_replay import scenario, server
 
 
 def build_payload(seed: int, baseline: str, variant: str) -> dict:
@@ -86,7 +86,7 @@ def make_web_server(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServ
                 return
             self._body(404, b"not found", "text/plain")
 
-    return ThreadingHTTPServer((host, port), Handler)
+    return server.LabServer((host, port), Handler)
 
 
 def main() -> None:
@@ -287,10 +287,11 @@ function renderVerdict(d) {
     return;
   }
   var diff = d.difference;
+  var end = function (r) { return r.events[r.events.length - 1].outcome; };
   el.className = "verdict change";
   el.innerHTML = '<div class="mark">⎇</div><div><h2>They fork at step #' + diff.number + " (" + diff.step + ")</h2>" +
-    "<p>Run A ends <b class='where'>" + (diff.a_outcome || "—") + "</b>, run B ends <b class='where'>" +
-    (diff.b_outcome || "—") + "</b>. Because only <b class='where'>" + d.variant.label +
+    "<p>Run A ends <b class='where'>" + end(d.baseline) + "</b>, run B ends <b class='where'>" +
+    end(d.variant) + "</b>. Because only <b class='where'>" + d.variant.label +
     "</b> was changed between the runs, that is the cause.</p></div>";
 }
 
@@ -302,6 +303,7 @@ async function run() {
   document.getElementById("timeline").innerHTML = '<div class="state">Running the replay…</div>';
   try {
     var res = await fetch("/api/replay?seed=" + encodeURIComponent(seed) + "&baseline=none&variant=" + encodeURIComponent(variant));
+    if (res.status === 400) throw new Error("the seed must be a whole number");
     if (!res.ok) throw new Error("server returned " + res.status);
     var d = await res.json();
     document.getElementById("headA").textContent = "Run A — " + d.baseline.label;
@@ -309,7 +311,8 @@ async function run() {
     renderVerdict(d);
     renderTimeline(d);
   } catch (e) {
-    document.getElementById("timeline").innerHTML = '<div class="state err">Could not run the replay: ' + e.message + ". Is the lab server still running?</div>";
+    document.getElementById("verdict").className = document.getElementById("verdict").innerHTML = "";
+    document.getElementById("timeline").innerHTML = '<div class="state err">Could not run the replay: ' + e.message + ".</div>";
   } finally {
     btn.disabled = false;
   }

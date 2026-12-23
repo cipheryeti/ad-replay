@@ -11,6 +11,8 @@ All accounts are fictional; everything runs in-process on one machine.
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 from dataclasses import dataclass, field
 
@@ -71,6 +73,11 @@ def _make_authenticator(session_key: bytes, user: str, timestamp: int) -> bytes:
     return krbcrypto.seal(session_key, json.dumps({"user": user, "ts": timestamp}).encode())
 
 
+def _session_key(key: bytes, *parts: object) -> bytes:
+    """Derive a per-ticket session key. Deterministic for replay: lab only."""
+    return hmac.new(key, json.dumps(parts).encode(), hashlib.sha256).digest()[:16]
+
+
 class KDC:
     def __init__(
         self,
@@ -81,12 +88,13 @@ class KDC:
         self.clock = clock
         self._krbtgt_key = principal_key(krbtgt_password)
         self.ticket_lifetime = ticket_lifetime
-        self._user_keys: dict[str, bytes] = {}
+        self._issued = 0
+        self._user_keys: dict[tuple[str, str], bytes] = {}
         self._service_keys: dict[str, bytes] = {}
 
     # --- registration ------------------------------------------------------
     def add_user(self, user: str, domain: str, password: str) -> None:
-        self._user_keys[user] = principal_key(password)
+        self._user_keys[(user, domain)] = principal_key(password)
 
     def add_service(self, spn: str, password: str) -> None:
         self._service_keys[spn] = principal_key(password)
@@ -102,10 +110,11 @@ class KDC:
         Returns ``(tgt_blob, session_key)``. The session key would normally be
         delivered sealed with the user key; we return it directly for clarity.
         """
-        key = self._user_keys.get(user)
+        key = self._user_keys.get((user, domain))
         if key is None or key != principal_key(password):
             raise ValueError("pre-authentication failed")
-        session_key = krbcrypto.rc4(key, b"as-session" + user.encode())[:16]
+        self._issued += 1
+        session_key = _session_key(key, "as", user, domain, self._issued)
         ticket = Ticket(
             user=user,
             domain=domain,
@@ -130,15 +139,20 @@ class KDC:
         if bytes.fromhex(ticket.session_key) != session_key:
             raise ValueError("wrong TGT session key")
 
+        if ticket.user != user:
+            raise ValueError("TGT belongs to a different user")
+
         service_key = self._service_keys.get(spn)
         if service_key is None:
             raise ValueError("unknown service")
-        svc_session = krbcrypto.rc4(service_key, b"svc-session" + user.encode())[:16]
+        self._issued += 1
+        svc_session = _session_key(service_key, "svc", user, ticket.domain, spn, self._issued)
         service_ticket = Ticket(
             user=user,
             domain=ticket.domain,
             session_key=svc_session.hex(),
-            expiry=self.clock.seconds() + self.ticket_lifetime,
+            # A service ticket never outlives the TGT it came from.
+            expiry=min(ticket.expiry, self.clock.seconds() + self.ticket_lifetime),
             service=spn,
             privileges=ticket.privileges,
         )

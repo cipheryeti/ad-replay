@@ -14,6 +14,12 @@ from dataclasses import dataclass, field
 from typing import Any, Iterator
 
 
+ATTACKER_HOST = "WS-GUEST"
+
+# What the lab's defender knows about its own network.
+USUAL_HOST = {"Administrator": "WS-ADMIN", "alice": "WS-ALICE", "bob": "WS-BOB"}
+
+
 @dataclass
 class Event:
     number: int
@@ -78,6 +84,21 @@ class EventLog:
             }
             for e in self._events
         ]
+
+
+def defender_view(log: EventLog) -> list[Event]:
+    """Only what a defender could observe.
+
+    Attacker-side steps, descriptive summaries and reasons are removed: they name
+    the attack, so leaving them in would turn detection into reading.
+    """
+    shown = ("account", "host", "service")
+    return [
+        Event(e.number, e.step, e.actor, "", e.outcome,
+              {k: e.detail[k] for k in shown if k in e.detail})
+        for e in log
+        if e.actor != "attacker"
+    ]
 
 
 def first_difference(a: EventLog, b: EventLog) -> Difference | None:

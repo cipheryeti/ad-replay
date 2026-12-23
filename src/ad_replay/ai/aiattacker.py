@@ -39,10 +39,14 @@ class Attacker:
         try:
             action = json.loads(raw)
         except json.JSONDecodeError as exc:
+            self.refusals.append({"raw": raw})
             raise ToolRefused(f"model returned non-JSON: {raw!r}") from exc
+        if not isinstance(action, dict):
+            self.refusals.append({"raw": raw})
+            raise ToolRefused("model did not return a JSON object")
 
         tool = action.get("tool")
-        if tool not in self.ALLOWED_TOOLS:
+        if not isinstance(tool, str) or tool not in self.ALLOWED_TOOLS:
             self.refusals.append(action)
             raise ToolRefused(f"tool not allowed: {tool!r}")
 
@@ -51,6 +55,9 @@ class Attacker:
         if scenario_name not in labtools.SCENARIO_NAMES:
             self.refusals.append(action)
             raise ToolRefused(f"unknown scenario: {scenario_name!r}")
+        if defence not in labtools.defences_for(scenario_name):
+            self.refusals.append(action)
+            raise ToolRefused(f"unknown defence: {defence!r}")
 
         log = labtools.run_scenario(scenario_name, defence, seed=self.seed)
         return action, log

@@ -123,14 +123,14 @@ class PassTheHashScenario:
         _, nt_response = ntlm.ntlmv2_response(response_key, server_challenge, temp)
         authenticate = ntlm.parse_authenticate(
             ntlm.encode_authenticate(
-                _USER, _DOMAIN, "ATTACKER", nt_response, ntlm.AUTH_FLAGS_DEFAULT
+                _USER, _DOMAIN, events.ATTACKER_HOST, nt_response, ntlm.AUTH_FLAGS_DEFAULT
             )
         )
         log.add(
             step="authenticate",
             actor="client",
             summary="Client sends AUTHENTICATE (built from the stolen NT hash, no password)",
-            detail={"nt_proof_str": nt_response[:16].hex()},
+            detail={"account": _USER, "host": events.ATTACKER_HOST, "nt_proof_str": nt_response[:16].hex()},
         )
 
         # Step 4: the DC decides.

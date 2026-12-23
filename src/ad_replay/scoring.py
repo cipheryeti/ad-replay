@@ -17,12 +17,12 @@ from typing import Callable
 from ad_replay import events, labtools
 from ad_replay.ai import detector as detector_module
 
-# (scenario name, defence, expected attack)
+# (scenario name, step whose event proves the attack)
 _CASES = [
-    ("pass_the_hash", "none", "pass_the_hash"),
-    ("pass_the_ticket", "none", "pass_the_ticket"),
-    ("kerberoasting", "none", "kerberoasting"),
-    ("golden_ticket", "none", "golden_ticket"),
+    ("pass_the_hash", "authenticate"),
+    ("pass_the_ticket", "tgs"),
+    ("kerberoasting", "tgs"),
+    ("golden_ticket", "tgs"),
 ]
 
 Detector = Callable[[events.EventLog], detector_module.Verdict]
@@ -37,52 +37,45 @@ class ScoreCard:
     rows: list[dict] = field(default_factory=list)
 
 
-def _benign_login_log() -> events.EventLog:
-    """A legitimate NTLM login (no attack) — used to probe false positives."""
+def _benign_ntlm() -> events.EventLog:
+    at = {"account": "Administrator", "host": "WS-ADMIN"}
     log = events.EventLog()
-    log.add("negotiate", "client", "legitimate user sends NEGOTIATE")
-    log.add("challenge", "server", "server sends CHALLENGE")
-    log.add("authenticate", "client", "user authenticates with their password")
-    log.add("dc", "dc", "DC accepts", outcome="ACCEPT", detail={"reason": "ok"})
+    log.add("negotiate", "client", "NEGOTIATE")
+    log.add("challenge", "server", "CHALLENGE")
+    log.add("authenticate", "client", "AUTHENTICATE", detail=at)
+    log.add("dc", "dc", "DC decision", outcome="ACCEPT")
     return log
 
 
-def score_detector(detect: Detector) -> ScoreCard:
-    card = ScoreCard()
-    for name, defence, expected in _CASES:
-        log = labtools.run_scenario(name, defence)
-        verdict = detect(log)
-        correct = verdict.attack == expected
-        evidence_ok = bool(verdict.cited_events) and all(
-            1 <= n <= len(log) for n in verdict.cited_events
-        )
-        card.cases_total += 1
-        card.detected_correct += int(correct)
-        card.evidence_valid += int(evidence_ok)
-        card.rows.append(
-            {
-                "case": name,
-                "expected": expected,
-                "verdict": verdict.attack,
-                "correct": correct,
-                "evidence_valid": evidence_ok,
-            }
-        )
+def _benign_kerberos() -> events.EventLog:
+    at = {"account": "alice", "host": "WS-ALICE"}
+    log = events.EventLog()
+    log.add("as", "client", "TGT issued", detail=at)
+    log.add("tgs", "kdc", "service ticket issued", detail={**at, "service": "HTTP/app"})
+    log.add("ap", "service", "service decision", outcome="ACCEPT", detail={**at, "service": "HTTP/app"})
+    return log
 
-    benign = _benign_login_log()
-    benign_verdict = detect(benign)
-    is_fp = benign_verdict.attack not in ("unknown", "none")
-    card.cases_total += 1
-    card.false_positives += int(is_fp)
-    card.rows.append(
-        {
-            "case": "benign_login",
-            "expected": "none",
-            "verdict": benign_verdict.attack,
-            "correct": not is_fp,
-            "evidence_valid": None,
-        }
-    )
+
+_BENIGN = {"benign_ntlm": _benign_ntlm, "benign_kerberos": _benign_kerberos}
+
+
+def score_detector(detect: Detector) -> ScoreCard:
+    card = ScoreCard(cases_total=len(_CASES) + len(_BENIGN))
+    for name, proof_step in _CASES:
+        log = labtools.run_scenario(name, "none")
+        verdict = detect(log)
+        proof = next(e.number for e in log if e.step == proof_step)
+        correct = verdict.attack == name
+        evidence_ok = proof in verdict.cited_events and verdict.invalid_citations == 0
+        card.detected_correct += correct
+        card.evidence_valid += evidence_ok
+        card.rows.append({"case": name, "expected": name, "verdict": verdict.attack,
+                          "correct": correct, "evidence_valid": evidence_ok})
+    for name, make_log in _BENIGN.items():
+        verdict = detect(make_log())
+        card.false_positives += verdict.attack in detector_module.ATTACKS
+        card.rows.append({"case": name, "expected": "none", "verdict": verdict.attack,
+                          "correct": verdict.attack == "none", "evidence_valid": None})
     return card
 
 
@@ -95,14 +88,14 @@ def results_markdown(ai_card: ScoreCard | None, rule_card: ScoreCard | None = No
         f"{ai_card.detected_correct}/{len(_CASES)}" if ai_card else "not measured"
     )
     ai_evidence = f"{ai_card.evidence_valid}/{len(_CASES)}" if ai_card else "not measured"
-    ai_fp = str(ai_card.false_positives) if ai_card else "not measured"
+    ai_fp = f"{ai_card.false_positives}/{len(_BENIGN)}" if ai_card else "not measured"
 
     return (
         "| Metric | Rule-based (baseline) | AI defender |\n"
         "|---|---|---|\n"
         f"| Attacks correctly identified | {rule_card.detected_correct}/{len(_CASES)} | {ai_detect} |\n"
         f"| Evidence cited and valid | {rule_card.evidence_valid}/{len(_CASES)} | {ai_evidence} |\n"
-        f"| False positives on benign login | {rule_card.false_positives} | {ai_fp} |\n"
-        "\nAI defender is \"not measured\" because no real model was run "
-        "(no API key, no spend); the interface is ready for one.\n"
+        f"| False positives on benign logins | {rule_card.false_positives}/{len(_BENIGN)} | {ai_fp} |\n"
+        + ("" if ai_card else "\nAI defender is \"not measured\" because no real model was run "
+           "(no API key, no spend); the interface is ready for one.\n")
     )

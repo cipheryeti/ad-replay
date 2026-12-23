@@ -33,6 +33,8 @@ def login(
     Exactly one of ``password`` or ``nt_hash`` must be given. Supplying
     ``nt_hash`` alone is Pass-the-Hash.
     """
+    if host != "127.0.0.1":
+        raise ValueError("AD Replay talks to 127.0.0.1 only")
     if (password is None) == (nt_hash is None):
         raise ValueError("give exactly one of password or nt_hash")
     if password is not None:

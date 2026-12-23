@@ -8,17 +8,20 @@ def test_rule_based_detects_all_four_attacks():
     assert card.evidence_valid == 4
 
 
-def test_rule_based_false_positives_on_legit_ntlm_login():
-    # Honest result: a legitimate NTLM login is byte-identical to pass-the-hash,
-    # so the structural baseline raises a false alarm. This motivates something
-    # smarter than pure rules.
-    card = scoring.score_detector(detector.rule_based_detect)
-    assert card.false_positives == 1
+def test_rule_based_has_no_false_positive_on_benign_logins():
+    assert scoring.score_detector(detector.rule_based_detect).false_positives == 0
 
 
 def test_scorecard_has_a_row_per_case():
     card = scoring.score_detector(detector.rule_based_detect)
-    assert len(card.rows) == 5  # 4 attacks + 1 benign
+    assert len(card.rows) == card.cases_total == 6  # 4 attacks + 2 benign
+
+
+def test_invented_or_irrelevant_evidence_is_not_valid():
+    invented = scoring.score_detector(lambda log: detector.Verdict("none", [1, 2, 3], invalid_citations=1))
+    irrelevant = scoring.score_detector(lambda log: detector.Verdict("none", [1]))
+    assert invented.evidence_valid == 0
+    assert irrelevant.evidence_valid == 0
 
 
 def test_results_markdown_marks_ai_not_measured_when_no_model():
