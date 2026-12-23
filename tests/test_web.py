@@ -1,5 +1,6 @@
 import json
 import threading
+import urllib.error
 import urllib.request
 
 import pytest
@@ -61,3 +62,14 @@ def test_api_replay_returns_json(running_web):
     with urllib.request.urlopen(url) as r:
         data = json.loads(r.read().decode())
     assert data["difference"]["step"] == "dc"
+
+
+def test_api_replay_non_numeric_seed_is_400_not_500(running_web):
+    host, port = running_web
+    url = f"http://{host}:{port}/api/replay?seed=abc&baseline=none&variant=none"
+    try:
+        urllib.request.urlopen(url)
+        raised = None
+    except urllib.error.HTTPError as exc:
+        raised = exc.code
+    assert raised == 400

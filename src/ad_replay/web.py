@@ -74,10 +74,10 @@ def make_web_server(host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServ
                 return
             if parsed.path == "/api/replay":
                 q = parse_qs(parsed.query)
-                seed = int(q.get("seed", ["1337"])[0])
                 baseline = q.get("baseline", ["none"])[0]
                 variant = q.get("variant", ["protected_users"])[0]
                 try:
+                    seed = int(q.get("seed", ["1337"])[0])
                     payload = build_payload(seed, baseline, variant)
                 except ValueError as exc:
                     self._body(400, json.dumps({"error": str(exc)}).encode(), "application/json")
