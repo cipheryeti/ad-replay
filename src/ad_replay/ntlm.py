@@ -250,6 +250,8 @@ def parse_authenticate(data: bytes) -> Authenticate:
 _AV_EOL = 0x0000
 _AV_NB_COMPUTER_NAME = 0x0001
 _AV_NB_DOMAIN_NAME = 0x0002
+_AV_DNS_COMPUTER_NAME = 0x0003
+_AV_DNS_DOMAIN_NAME = 0x0004
 
 
 def _av_pair(av_id: int, value: bytes) -> bytes:
@@ -257,14 +259,18 @@ def _av_pair(av_id: int, value: bytes) -> bytes:
 
 
 def build_target_info(domain: str, server: str) -> bytes:
-    """Build a minimal target-info AV-pair list: domain, server, EOL.
+    """Build a target-info AV-pair list for the lab domain.
 
-    The content is echoed back by the client inside ``temp``; its exact value
-    does not affect correctness as long as both sides use the same bytes.
+    Includes NetBIOS and DNS names plus EOL. The content is echoed back by the
+    client inside ``temp``; its exact value does not affect our own calculation,
+    but a real client (e.g. Impacket) expects the DNS-name pairs to be present,
+    so we include them for interoperability.
     """
     return (
         _av_pair(_AV_NB_DOMAIN_NAME, domain.encode("utf-16le"))
         + _av_pair(_AV_NB_COMPUTER_NAME, server.encode("utf-16le"))
+        + _av_pair(_AV_DNS_DOMAIN_NAME, domain.encode("utf-16le"))
+        + _av_pair(_AV_DNS_COMPUTER_NAME, server.encode("utf-16le"))
         + _av_pair(_AV_EOL, b"")
     )
 
